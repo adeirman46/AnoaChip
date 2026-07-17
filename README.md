@@ -296,3 +296,23 @@ Michigan). EDA tools: magic, netgen, ngspice, KLayout, gdsfactory.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+---
+
+## RF energy-harvester flow (`flow: rf_harvester`)
+
+Beyond the amplifier-style AC/DC/TRAN spec flow, AnoaChip now supports **RF analog
+energy harvesters** end-to-end: RF power sweeps (dBm) with **PCE** / **sensitivity**
+/ **band-limit** metrics, **KLayout `pya`** programmatic layout on **GF180MCU** PDK
+PCells with route-parasitic extraction + post-layout re-sim, and an RF report
+(architecture block diagram + per-block schematics + annotated layout).
+
+A design opts in with `"flow": "rf_harvester"` in its config; the `simulate` /
+`harden` / `report` stages then dispatch to the RF modules (`rf_sim.py`,
+`klayout_layout.py` + `klayout_harness.py`, `rf_report.py`, orchestrated by
+`rf_flow.py`). Worked example: `designs/iris_rf/`. Full docs: [`docs/RF_FLOW.md`](docs/RF_FLOW.md).
+
+```bash
+export PDK_ROOT=$(pwd)/../pdks PYTHONPATH=src/anoa_chip
+python -m anoa_chip.rf_flow --design designs/iris_rf     # prelayout → layout → postlayout → report
+```

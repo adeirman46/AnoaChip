@@ -4129,11 +4129,73 @@ def _run_unit_tests(rec, ctx, rtl_dir, tb_dir, sim_dir, top, info):
     return True
 
 
+# --------------------------------------------------------------------------- #
+#  RF-analog (energy-harvester) flow dispatch
+#
+#  A design opts into the RF flow by setting "flow": "rf_harvester" in its
+#  config JSON. The generic simulate / harden / report stages then hand off to
+#  the RF capability modules (rf_flow → rf_sim / klayout_layout / rf_report):
+#  RF transient power/frequency/band sweeps + PCE + sensitivity, a KLayout `pya`
+#  GDS build with GF180MCU PCells + route-parasitic extraction, post-layout
+#  re-sim, and an RF report (architecture diagram + per-block schematics).
+# --------------------------------------------------------------------------- #
+def _rf_flow_ctx(ctx):
+    """Return (cfg, name) when this design is an RF-harvester flow, else None."""
+    try:
+        import rf_flow
+        return rf_flow.find_rf_config(ctx["design_dir"])
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _rf_simulate(rec, ctx, rf):
+    import rf_flow
+    cfg, name = rf
+    rec.success("📡 RF-harvester flow: power / frequency / band-limit sweeps "
+                "(PCE, sensitivity, upper-band limit) …")
+    out = rf_flow.simulate(ctx["design_dir"], cfg, name, stage="prelayout")
+    ctx["rf_prelayout"] = out
+    rec.success("📊 RF pre-layout results:\n" + out.get("spec_table", "") +
+                f"\n→ {'PASS ✅' if out.get('spec_pass') else 'targets not all met — see table'}")
+
+
+def _rf_harden(rec, ctx, rf):
+    import rf_flow
+    cfg, name = rf
+    rec.success(f"🏗️ RF-harvester flow: KLayout pya layout on "
+                f"{cfg.get('process', 'gf180mcuD')} with GF180MCU PCells …")
+    res = rf_flow.harden(ctx["design_dir"], cfg, name)
+    ctx["rf_harden"] = res
+    if not res.get("ok"):
+        rec.error("KLayout layout backend unavailable/failed: "
+                  + str(res.get("error", res.get("env_note", ""))))
+        return
+    rec.success(rf_flow.klayout_summary(res))
+    post = rf_flow.postlayout(ctx["design_dir"], cfg, name)
+    ctx["rf_postlayout"] = post
+    rec.success("📊 Post-layout RF results (route RC stamped):\n" + post.get("spec_table", ""))
+
+
+def _rf_report(rec, ctx, rf):
+    import rf_flow
+    cfg, name = rf
+    out = rf_flow.report(ctx["design_dir"], cfg, name,
+                         pre=ctx.get("rf_prelayout"),
+                         post=ctx.get("rf_postlayout"),
+                         harden_res=ctx.get("rf_harden"))
+    rec.success(f"📝 RF design report written: {out.get('md')}")
+
+
 def agent_simulate(rec, ctx, feedback=""):
     design_dir = Path(ctx["design_dir"])
     rtl_dir, tb_dir, sim_dir = design_dir / \
         "netlist", design_dir / "tb", design_dir / "sim"
     sim_dir.mkdir(parents=True, exist_ok=True)
+
+    # RF-analog flow: hand off to the harvester sweeps instead of the AC/DC/TRAN deck.
+    _rf = _rf_flow_ctx(ctx)
+    if _rf is not None:
+        return _rf_simulate(rec, ctx, _rf)
 
     # ---- deterministic pre-flight (netlist_check) -------------------------
     # 1) re-derive the REAL top structurally (the integration circuit, not a leaf);
@@ -5113,6 +5175,10 @@ def agent_harden(rec, ctx, feedback="", _hier_attempt=0):
     (magic) + LVS (netgen). Self-improving: a failing DRC/LVS routes back to a targeted fix
     of the layout script (unrouted net, DRC spacing) or the config (device sizing), and
     re-builds — bounded by ANOA_MAX_LAYOUT_ITERS."""
+    # RF-analog flow: KLayout pya GDS + parasitics + post-layout re-sim instead of Glayout.
+    _rf = _rf_flow_ctx(ctx)
+    if _rf is not None:
+        return _rf_harden(rec, ctx, _rf)
     # ---- HARD GATE: never lay out a circuit whose spec verification is failing ----------
     failing_units = []
     try:
@@ -5845,6 +5911,10 @@ def _harden_tools() -> dict:
 def agent_report(rec, ctx, feedback=""):
     """Deep-agent PDF summary (LaTeX): objective → topology + schematic → what was built
     → spec verification (measured vs target, Bode plots) → layout results (GDS, DRC/LVS)."""
+    # RF-analog flow: architecture diagram + per-block schematics + PCE/sensitivity report.
+    _rf = _rf_flow_ctx(ctx)
+    if _rf is not None:
+        return _rf_report(rec, ctx, _rf)
     # HARD GATE (user: 'make sure not report when tb is failed'): a report without real
     # measured results would be a lie — if the post-layout testbench produced no simulation
     # plots, the report is REFUSED until the tb is fixed (steer, or 'force report').
