@@ -1,0 +1,13 @@
+# Generated build artifacts from the RF flow (rf_flow.py) — keep only the config.
+sim/
+results/
+context/
+layout/*.gds
+layout/*.png
+layout/*.json
+layout/*.log
+layout/*.render.py
+report/report.*
+report/fig_*.png
+report/*.html
+report/*.pdf

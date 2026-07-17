@@ -51,6 +51,11 @@ dependencies = [
     # DRC = magic, LVS = netgen, SIM = ngspice: system binaries, see install.sh.
     "glayout",
     "jupytext>=1.16",   # knowledge-seed builder reads gLayout's .ipynb tutorials
+    # --- RF-analog flow (energy-harvester): KLayout pya layout + RF report ----
+    # klayout(pya)+gdstk+matplotlib+pillow already come in via glayout above; the
+    # RF report converts its markdown to HTML/PDF like the IRIS reference flow.
+    "markdown>=3.6",
+    "weasyprint>=62",
 ]
 
 [tool.uv.sources]
